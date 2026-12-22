@@ -6,6 +6,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/), versioned per [
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-22
+
+### Changed
+- **Breaking:** With no arguments, compares the working copy (left, uncommitted changes included) against the merge-base of `HEAD` and the branch's base (right), instead of against `develop`. The base is the open pull request's base branch, else `base_branch:` in the settings file, else `origin/HEAD`, else the first of `origin/develop`, `origin/main`, `origin/master`, fetched first. `/branch-compare:compare develop` gives the old behaviour
+- The skill runs the script while it loads, before Claude reads anything, and the comparison opens in the background. Claude only interprets the arguments when the script can't resolve them as refs
+
+### Added
+- `remote:develop`, `remote/develop` and `origin:develop` are read as `origin/develop`
+- A ticket key or fragment of a branch name (`BTI-346`) resolves to the one branch that contains it
+- `--background` returns at once and deletes temporary worktrees when the diff tool closes
+- Exit code 2 when an argument is not a ref the script can resolve
+- A clean worktree already at the requested commit is reused instead of checking out a temporary one
+
 ## [2.0.0] - 2026-11-27
 
 ### Added

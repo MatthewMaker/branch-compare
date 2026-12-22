@@ -46,10 +46,24 @@ Restart Claude Code to load the new version. From a shell: `claude plugin market
 Inside Claude Code, use the slash command:
 
 ```
-/branch-compare:compare                    # current branch vs develop
-/branch-compare:compare main               # current branch vs main
+/branch-compare:compare                    # working copy vs the commit this branch is based on
+/branch-compare:compare origin/develop     # current branch vs origin/develop
+/branch-compare:compare HEAD               # uncommitted changes only
 /branch-compare:compare feature develop    # feature vs develop
+/branch-compare:compare BTI-346            # the one branch whose name contains BTI-346
+/branch-compare:compare just today's commits
 ```
+
+With no arguments, the left side is the current worktree itself, uncommitted changes included, and the right side is the merge-base of `HEAD` and the branch's base branch: what a pull request diff would show. The base branch is, in order:
+
+1. the base of the current branch's open pull request (needs `gh`)
+2. `base_branch:` in `.claude/branch-compare.local.md`
+3. the remote's default branch (`origin/HEAD`)
+4. the first of `origin/develop`, `origin/main`, `origin/master`
+
+It is fetched before the merge-base is taken, so a stale local `develop` doesn't matter.
+
+Arguments that are refs run straight through the script, before Claude reads anything: branch names, remote-tracking branches, SHAs, tags, `HEAD~1`, and the spellings `remote:develop`, `remote/develop` and `origin:develop` (all mean `origin/develop`). A ticket key or a fragment of a branch name works when exactly one branch contains it. Anything else, such as a request in words, is handed to Claude to turn into refs.
 
 ### Direct CLI usage
 
@@ -61,7 +75,12 @@ bash scripts/branch-compare.sh main feature
 
 # Non-interactive mode (auto-deletes temp worktrees)
 bash scripts/branch-compare.sh --no-prompt main feature
+
+# Return at once; temp worktrees are deleted when the diff tool closes
+bash scripts/branch-compare.sh --background
 ```
+
+The script exits 2 when an argument is not a ref it can resolve (unknown, ambiguous, or not a ref at all).
 
 ## Configuration
 
@@ -98,8 +117,8 @@ export BRANCH_COMPARE_TOOL="code --diff"
 ## How it works
 
 1. Resolves the comparison tool from env var, settings file, or default
-2. Resolves the requested branches (local, remote-tracking, any commit-ish such as a SHA or tag, or fetches from origin)
-3. For each branch, checks if a git worktree already exists — if so, reuses it
+2. Resolves the requested refs (local, remote-tracking, any commit-ish such as a SHA or tag, a fetch from origin, or a unique branch-name match); with none, finds the branch's base and its merge-base
+3. For each branch, checks if a git worktree already exists — if so, reuses it. For a commit, reuses a worktree with no changes that sits exactly on it
 4. If no worktree exists, creates a temporary detached worktree
 5. Opens both worktree roots in the configured diff tool
 6. Cleans up temporary worktrees after the tool exits

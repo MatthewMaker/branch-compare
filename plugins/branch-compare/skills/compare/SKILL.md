@@ -4,87 +4,85 @@ description: >-
   Compare two git branches side-by-side using a configurable diff tool (defaults
   to Beyond Compare) and temporary worktrees. Use when the user wants to visually
   diff branches, compare branch contents, or open a folder comparison between two
-  git refs. Defaults to comparing the current branch against develop.
-argument-hint: "[--filter=<preset>] [branch1] [branch2]"
+  git refs. Defaults to comparing the working copy against the commit its branch
+  is based on (the merge-base with the base branch).
+argument-hint: "[--filter=<preset>] [ref1] [ref2] | <what to compare, in words>"
 allowed-tools:
   - "Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/branch-compare.sh:*)"
   - "Bash(git branch:*)"
+  - "Bash(git log:*)"
+  - "Bash(git merge-base:*)"
   - "Bash(git worktree:*)"
   - "Bash(git rev-parse:*)"
   - "Bash(git fetch:*)"
 ---
 
-Compare two git branches using a configurable diff tool and worktrees.
+Compare two git refs using a configurable diff tool and worktrees.
 
-Usage: /branch-compare:compare [--filter=<preset|raw|none>] [branch1] [branch2]
+The script below has already run, before you read this, with the user's
+arguments. Its output:
 
-Arguments are optional and passed via `$ARGUMENTS`:
-- No arguments: compare the current branch against `develop`
-- One argument: compare the current branch against that branch
-- Two arguments: compare branch1 (left) against branch2 (right)
-- Either argument can also be a commit SHA, tag or other commit-ish (`HEAD~1`)
+```!
+bash ${CLAUDE_PLUGIN_ROOT}/scripts/branch-compare.sh --route <<'BRANCH_COMPARE_ARGS'
+$ARGUMENTS
+BRANCH_COMPARE_ARGS
+```
 
-## Filter Options
+## If the output starts with "Comparing:"
 
-The `--filter` flag controls which files/folders are shown in the comparison:
+The comparison is open and nothing else is needed. Tell the user in one or two
+lines what the left and right sides are (from the Left/Right lines), the tool,
+and the filter if one is listed. Don't run anything else.
 
-- **Preset name**: `--filter=unity`, `--filter=web`, `--filter=python`, `--filter=godot`
-- **Raw filter string**: `--filter="*.cs;*.shader"` (passed directly to the diff tool)
-- **Disable auto-detection**: `--filter=none`
-- **Omitted**: auto-detects the project type based on directory markers
+## If the output contains BRANCH_COMPARE_NEEDS_AGENT
 
-### Available Presets
+The arguments were not refs the script could resolve, so nothing was opened:
+`$ARGUMENTS`
 
-| Preset | Detects | Excludes |
-|--------|---------|----------|
-| `unity` | `ProjectSettings/` + `Assets/` | Library, Temp, Logs, Build, obj, .vs, UserSettings, etc. |
-| `web` | `package.json` | node_modules, dist, build, .next, .nuxt, coverage, etc. |
-| `python` | `pyproject.toml` or `setup.py` | \_\_pycache\_\_, .venv, .mypy_cache, .pytest_cache, etc. |
-| `godot` | `project.godot` | .godot, .import, addons |
+Work out the two sides the user means, then run the script yourself with
+explicit refs, in the background (it returns at once):
 
-Auto-detection runs on the git repo root and prints a message when a project type is recognized.
+    bash ${CLAUDE_PLUGIN_ROOT}/scripts/branch-compare.sh --background [--filter=...] <left> <right>
 
-## Configuration
+Pass one ref to compare the current branch's worktree (uncommitted changes
+included) against it. Requests seen before, and the refs that answer them:
 
-The comparison tool and filters are resolved in priority order:
+| Request | Arguments |
+|---|---|
+| "to its base", "against its merge-base with develop" | none: the script's default already does this |
+| "just the changes we've made, against the prior commit" | `HEAD~1` (or `HEAD` for uncommitted changes only) |
+| "just our changes this session" | the commit at the start of the session: find it with `git log` |
+| "just today's commits" | the last commit before today: `git log --before=<today 00:00> -1 --format=%H` |
+| a branch name with a typo, or a fragment that matched several branches | the branch the output lists that fits; ask if more than one does |
 
-### Tool
-1. **Environment variable**: `BRANCH_COMPARE_TOOL=meld`
-2. **Settings file**: `.claude/branch-compare.local.md` with `compare_tool: meld` in frontmatter
-3. **Default**: `bcomp` (Beyond Compare)
+If the script's error lists candidate branches, pick from them. If the request
+is ambiguous in a way that changes the result, ask one short question.
 
-### Filters
-1. **CLI flag**: `--filter=<value>`
-2. **Settings file**: `.claude/branch-compare.local.md` with `filters: unity` in frontmatter
-3. **Auto-detection**: based on project directory markers
-4. **None**: no filters applied
+## If the output contains BRANCH_COMPARE_FAILED
 
-## Execution
+Relay the error message verbatim. Known cases:
 
-Run the script with `--no-prompt` to suppress interactive prompts:
+- "not found on PATH": the comparison tool is not installed. For the default
+  (`bcomp`), suggest installing Beyond Compare from https://www.scootersoftware.com/
+- "not inside a git repository": the working directory is not a git repo.
+- "share no history" / "could not tell which branch": offer to compare against
+  an explicit base such as `origin/main`.
 
-bash ${CLAUDE_PLUGIN_ROOT}/scripts/branch-compare.sh --no-prompt $ARGUMENTS
+## Reference
 
-The script will:
-1. Resolve the comparison tool from env var, settings file, or default (`bcomp`)
-2. Resolve filters from CLI flag, settings file, auto-detection, or none
-3. Validate that the tool is installed and the current directory is a git repo
-4. Resolve each branch (checking local refs, remote-tracking refs, and fetching from origin)
-5. Reuse existing worktrees when available; create temporary detached worktrees otherwise
-6. Open the diff tool with the two worktree root directories (with filters if applicable)
-7. Clean up any temporary worktrees after the tool exits
+Usage: /branch-compare:compare [--filter=<preset|raw|none>] [ref1] [ref2]
 
-## After running
-
-Report to the user which two branches are being compared, which tool was
-used, and which filters are active (if any). If the script exits with an error,
-relay the error message verbatim.
-
-## Error cases
-
-- "not found on PATH" — the configured comparison tool is not installed. If
-  using the default (`bcomp`), suggest installing Beyond Compare from
-  https://www.scootersoftware.com/
-- "not inside a git repository" — the working directory is not a git repo.
-- "branch not found" — the specified branch does not exist locally or on the
-  remote.
+- No arguments: the working copy (left) against the merge-base of HEAD and the
+  branch's base (right). The base is the open pull request's base branch, else
+  `base_branch:` in `.claude/branch-compare.local.md`, else `origin/HEAD`, else
+  the first of `origin/develop`, `origin/main`, `origin/master`. It is fetched first.
+- One ref: the current branch against that ref.
+- Two refs: ref1 (left) against ref2 (right).
+- A ref is a branch, remote-tracking branch, SHA, tag or commit-ish (`HEAD~1`).
+  `remote:develop`, `remote/develop` and `origin:develop` mean `origin/develop`.
+  A ticket key or unique fragment (`BTI-346`) matches the one branch containing it.
+- `--filter=`: a preset (`unity`, `web`, `python`, `godot`), a raw mask string,
+  or `none`. Omitted: the settings file's `filters:`, else auto-detection.
+- Tool: `BRANCH_COMPARE_TOOL`, else `compare_tool:` in the settings file, else `bcomp`.
+- Temporary worktrees are removed when the diff tool closes. The Comparing
+  output gives the background pid, if the user asks to close the comparison.
